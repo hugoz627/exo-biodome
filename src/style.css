@@ -672,3 +672,26 @@ section small {
     0 0 0 6px #56ffda36,
     0 0 22px #56ffda82;
 }
+#boost {
+  display: none;
+  position: absolute;
+  bottom: calc(var(--bottom) + 199px);
+  right: 26px;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+}
+#boost[aria-pressed='true'] {
+  background: var(--mint);
+  color: #05242c;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  #hud:not(.open) #boost {
+    display: flex;
+  }
+}
+@media (max-height: 620px) {
+  #boost {
+    bottom: 90px;
+  }
+}

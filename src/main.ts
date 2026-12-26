@@ -1,5 +1,5 @@
 import './style.css'
-import { Archive, Climate, entries, hours, presets, zones, weatherNames, clamp } from './model'
+import { Archive, Climate, entries, hours, presets, zones, weatherNames, clamp, V } from './model'
 import { createWorld } from './world'
 import { Navigation } from './navigation'
 import { Ambience } from './sound'
@@ -13,11 +13,11 @@ const sound = new Ambience()
 const world = createWorld(canvas, climate)
 const nav = new Navigation(world.camera, canvas)
 const glyphs: Icon[] = ['grove', 'pool', 'cliff', 'core']
-const shortcuts = ['伞菌林', '灵泉池', '浮空岩坪', '生态核塔']
+const shortcuts = ['巨菌林海', '灵泉瀑布', '浮空岩桥', '生态核塔']
 const captions = [
   '双星照耀着赭红荒原。蜂巢光盾之下，四片生境共享一次呼吸。',
   '潮汐伞菌张开透光的菌褶，星纱光鳐追逐它们释放的孢子。',
-  '地热穿过蓝色泉水。观察泉眼，下一阵孢子即将升起。',
+  '岩壁上的荧光瀑布汇入灵泉，水雾掠过石英晶簇。',
   '地底矿脉托起了整座岩岛，逐风绒球在磁场中寻找落脚点。',
   '螺旋之心汇集双星的能量，循环环带将新鲜空气送回林间。',
 ]
@@ -42,6 +42,7 @@ $('hud').innerHTML = `
 <button id="tracking" hidden aria-label="扫描定位目标">${icon('scan')}扫描</button>
 <div id="cursor" hidden></div>
 <div id="reticle" hidden>${icon('cross')}</div>
+<button id="boost" class="glass" hidden>疾跑</button>
 <div id="stick" hidden><i></i></div>
 <footer>
   <div id="help"></div>
@@ -120,7 +121,11 @@ function records() {
     <small>${archive.persisted ? '点击场景中的生物、晶体或装置扫描。' : '本地存储不可用，进度仅在本次访问中保留。'}</small>`
   entries.forEach(([, zone], i) =>
     on('find' + i, () => {
-      focus(zone)
+      const offsets = [V(10, 3, 17), V(6, 2, 18), V(9, 2, 15), V(-8, 6, 16), V(-21, 2, 17), V(-6, 3, 8)]
+      if (offsets[i]) {
+        show()
+        nav.track(zone, world.locate(i), offsets[i])
+      } else focus(zone)
       tracked = i
     }),
   )
@@ -225,6 +230,9 @@ for (const type of ['pointerdown', 'keydown']) addEventListener(type, () => soun
 document.addEventListener('click', (e) => {
   if ((e.target as Element).closest('button')) sound.play('switch')
 })
+on('boost', () => {
+  nav.boost = !nav.boost
+})
 const stick = $('stick')
 function joystick(e: PointerEvent) {
   if (!stick.hasPointerCapture(e.pointerId)) return
@@ -308,12 +316,7 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape') show()
   if (e.target instanceof HTMLInputElement || e.repeat) return
   if (e.code === 'KeyE') scan()
-  if (
-    e.code === 'KeyL' &&
-    nav.mode === 'walk' &&
-    canvas.requestPointerLock &&
-    !document.pointerLockElement
-  )
+  if (e.code === 'KeyL' && nav.mode === 'walk' && canvas.requestPointerLock && !document.pointerLockElement)
     void canvas.requestPointerLock()?.catch(() => {})
 })
 let last = performance.now(),
@@ -327,15 +330,17 @@ function render(now: number) {
   if (mode !== lastMode) {
     lastMode = mode
     for (const id of ['walk', 'orbit', 'tour']) select($(id), mode === id)
-    $('reticle').hidden = stick.hidden = mode !== 'walk'
+    $('reticle').hidden = $('boost').hidden = stick.hidden = mode !== 'walk'
     $('caption').hidden = !inTour
     $('cursor').hidden = true
     $('help').innerHTML = inTour
       ? '拖动或按任意键结束导览'
       : mode === 'walk'
-        ? '<span>WASD 移动　·　拖动环视　·　E 扫描　·　L 锁定鼠标</span><em>摇杆移动　·　划屏环视　·　轻触扫描</em>'
+        ? '<span>WASD 移动　·　Shift 疾跑　·　拖动环视　·　E 扫描　·　L 锁定鼠标</span><em>摇杆移动　·　划屏环视　·　轻触扫描</em>'
         : '<span>拖动环绕　·　滚轮缩放　·　点击扫描</span><em>滑动环绕　·　双指缩放　·　轻触扫描</em>'
   }
+  select($('boost'), nav.sprinting)
+  canvas.dataset.sprinting = String(nav.sprinting)
   write('area', zones[zone] ?? '穹顶全景')
   write('shield', climate.shield)
   if (inTour) {

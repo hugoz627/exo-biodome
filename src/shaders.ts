@@ -1,4 +1,5 @@
-import { AdditiveBlending, BackSide, DoubleSide, ShaderMaterial } from 'three'
+import { AdditiveBlending, BackSide, DoubleSide, ShaderMaterial, type Texture } from 'three'
+import { maps } from './materials'
 import { V } from './model'
 
 export const uniforms = {
@@ -59,8 +60,8 @@ vec3 stars(vec2 p,float scale,float density){
 }
 vec3 planet(vec3 sky,vec3 ray){
   float narrow=1.-smoothstep(.56,1.34,aspect);
-  vec3 c=normalize(mix(vec3(-.294,.069,-1.),vec3(-.065,.16,-1.),narrow));
-  float size=mix(.093,.078,narrow);
+  vec3 c=normalize(mix(vec3(-.313,.079,-1.),vec3(-.065,.164,-1.),narrow));
+  float size=mix(.092,.078,narrow);
   vec3 q=(ray*dot(ray,c)-c)/size;
   float r=length(q);
   if(r>2.61) return sky;
@@ -71,7 +72,7 @@ vec3 planet(vec3 sky,vec3 ray){
   float radius=length(plane);
   float layers=.42+.37*noise(vec2(radius*102.,.2))+.21*sin(350.*radius);
   float rings=smoothstep(1.18,1.38,radius)*(1.-smoothstep(1.64,1.69,radius))*.68
-    +smoothstep(1.71,1.72,radius)*(1.-smoothstep(1.85,1.87,radius))
+    +smoothstep(1.74,1.75,radius)*(1.-smoothstep(1.85,1.87,radius))
     +smoothstep(1.91,1.92,radius)*(1.-smoothstep(2.04,2.08,radius))*.62
     +.48*(1.-smoothstep(.0,.012,abs(radius-2.15)));
   vec3 ring=mix(vec3(.41,.22,.55),vec3(1.48,.85,.51),.5+.5*sin(14.*radius));
@@ -80,8 +81,12 @@ vec3 planet(vec3 sky,vec3 ray){
   vec3 bg=mix(sky,ring,alpha);
   float edge=sqrt(max(0.,1.-r*r));
   vec3 n=q-ray*edge;
-  float lat=dot(n,axis)+.044*fbm(q.xy*6.)+.008*sin(q.x*21.);
-  float band=fbm(vec2(q.x*2.,lat*32.))+.06*sin(lat*210.);
+  vec2 planeUV=vec2(dot(n,normalize(vec3(.95,.29,0))),dot(n,axis));
+  vec2 offset=(planeUV-vec2(.28,-.15))*vec2(1.,2.6);
+  float spin=3.8*exp(-10.*dot(offset,offset));
+  offset=mat2(cos(spin),-sin(spin),sin(spin),cos(spin))*offset;
+  float lat=offset.y/2.6-.15+.063*fbm(q.xy*7.)+.019*fbm(q.xy*32.)+.007*sin(q.x*21.);
+  float band=fbm(vec2(q.x*2.,lat*35.))+.083*sin(lat*207.)+.06*sin(lat*424.);
   vec3 gas=mix(vec3(.23,.112,.42),vec3(1.25,.68,.47),smoothstep(.22,.82,band));
   gas=mix(gas,vec3(.18,.43,.82),.48+.34*sin(13.*lat));
   float diff=dot(n,light);
@@ -98,7 +103,7 @@ void main(){
   float nebula=fbm(uv*vec2(6.,13.)+time*.003);
   vec3 night=vec3(.002,.004,.025)+vec3(.033,.012,.139)*exp(-y*6.)+
     vec3(.37,.036,.12)*exp(-y*21.)+vec3(.038,.041,.14)*pow(nebula,3.);
-  vec3 day=mix(vec3(.012,.149,.49),vec3(1.22,.43,.17),haze);
+  vec3 day=mix(vec3(.009,.113,.38),vec3(1.14,.42,.18),haze*.81);
   vec3 sky=mix(night,day,daylight)+dusk*vec3(1.24,.19,.043)*exp(-y*5.);
   vec2 coord=uv+vec2(.016*time*.012,.08);
   sky+=(stars(coord,68.,.073)+stars(coord,136.,.115)*.51+stars(coord,29.,.027)*1.6)*1.6*(1.-.95*daylight);
@@ -115,8 +120,8 @@ void main(){
   sky=planet(sky,d);
   for(int i=0;i<2;i++){
     float b=float(i);
-    float r=distance(d,normalize(sun+vec3(b*.116,-b*.048,0.)));
-    float size=.036-b*.018;
+    float r=distance(d,normalize(sun+vec3(b*.092,-b*.024,0.)));
+    float size=.031-b*.015;
     vec3 tone=mix(vec3(1.,.43,.071),vec3(.53,.93,1.),b);
     sky+=tone*((1.-smoothstep(size-.001,size,r))*6.+.9*exp(-max(0.,r-size)*27.)+.058*exp(-r*5.));
   }
@@ -146,13 +151,13 @@ float hex(vec2 p) {
   return .5-max(u.x,dot(u,vec2(.5,.8660254)));
 }
 void main(){
-  vec3 p=pos/vec3(18.,13.8,18.);
-  vec3 n=normalize(p/vec3(18.,13.8,18.));
+  vec3 p=pos/vec3(106.,94.,106.);
+  vec3 n=normalize(p/vec3(106.,94.,106.));
   float rim=pow(1.-abs(dot(n,normalize(cameraPosition-pos))),3.);
-  vec2 grid=vec2(atan(p.x,p.z)*16.552,asin(min(.9999,p.y))*15.);
+  vec2 grid=vec2(atan(p.x,p.z)*26.101,asin(min(.9999,p.y))*23.);
   float h=hex(grid);
   float line=1.-smoothstep(.006,.013+min(.095,fwidth(h)),h);
-  float tick=exp(-37.*abs(fract(pos.y*.071-time*.066)-.5));
+  float tick=exp(-37.*abs(fract(pos.y*.014-time*.066)-.5));
   float impact=0.;
   for(int i=0;i<3;i++){
     float t=time*.71+float(i)*.33333;
@@ -160,35 +165,10 @@ void main(){
     float radius=distance(p,vec3(.8*sin(a),.6,.8*cos(a)));
     impact+=exp(-21.*abs(radius-fract(t)*.72))*(1.-fract(t));
   }
-  float local=exp(-2.*abs(distance(pos,hit)-age*7.))*(1.-smoothstep(.1,1.46,age));
-  float shock=local+storm*impact*1.69+pulse*exp(-1.8*abs(pos.y-14.*(1.-pulse)));
-  float energy=.003+.094*rim+.017*tick+line*(.027+.16*rim+.08*tick)+shock*(.18+line*1.37);
+  float local=exp(-2.*abs(distance(pos,hit)-age*36.))*(1.-smoothstep(.1,1.46,age));
+  float shock=local+storm*impact*1.69+pulse*exp(-1.8*abs(pos.y-94.*(1.-pulse)));
+  float energy=.001+.055*rim+.009*tick+line*(.009+.103*rim+.042*tick)+shock*(.18+line*1.37);
   gl_FragColor=vec4(vec3(.047,.76,1.37)*energy,1.);
-}`,
-  })
-}
-
-export function waterShader() {
-  return new ShaderMaterial({
-    uniforms,
-    vertexShader,
-    fragmentShader:
-      common +
-      `
-void main(){
-  vec2 v=pos.xz-vec2(6.75,5.65);
-  float d=length(v);
-  float a=fbm(v*2.+time*.24);
-  float b=fbm(v*5.+a-time*.17);
-  float r=sin(15.*d-time*3.5+1.4*b);
-  r+=exp(-4.*abs(distance(pos,hit)-age*2.8))*(1.-smoothstep(.3,2.,age));
-  vec3 n=normalize(vec3((a-.5)*.68,1.,(b-.5)*.78)+.14*vec3(v.x,0.,v.y)*r);
-  float f=1.-abs(dot(n,normalize(cameraPosition-pos)));
-  float reflectance=pow(max(0.,dot(reflect(normalize(pos-cameraPosition),n),normalize(vec3(.24,.58,-.8)))),32.);
-  vec3 color=mix(vec3(.001,.028,.11),vec3(.009,.38,.55),a*b*1.73+.14*r);
-  color+=vec3(.065,.026,.21)*f*f+vec3(.16,1.,1.14)*(1.-smoothstep(.0,.045,abs(r-.85)))*a*.43;
-  color+=vec3(.093,.52,.89)*(.43*reflectance+.47*exp(-2.*d)+.37*exp(-7.*abs(d-3.5)));
-  gl_FragColor=vec4(color*(.39+.49*power),1.);
 }`,
   })
 }
@@ -206,14 +186,109 @@ void main(){
   vec3 n=normalize(cross(dFdx(pos),dFdy(pos)));
   vec3 view=normalize(cameraPosition-pos);
   float edge=1.-abs(dot(n,view));
-  vec2 layers=vec2(pos.x+.19*pos.z,pos.y*4.+.27*pos.z);
+  vec2 layers=vec2(pos.x*.47+.19*pos.z,pos.y*1.2+.27*pos.z);
   float inclusion=fbm(layers*2.9);
   float band=sin(layers.y*.74+pos.x*2.+time*.57+inclusion*2.);
-  float scan=exp(-5.*abs(length(pos-hit)-age*5.))*(1.-smoothstep(.38,1.57,age));
+  float scan=exp(-5.*abs(length(pos-hit)-age*13.))*(1.-smoothstep(.38,1.57,age));
   vec3 tint=mix(vec3(.064,.008,.21),vec3(.59,.032,.86),.5+.45*band);
   tint=mix(tint,vec3(.024,.51,.94),smoothstep(.06,.76,edge)*.72);
   tint+=vec3(.22,.37,.95)*pow(inclusion,4.)+vec3(.17,.76,1.34)*scan;
-  gl_FragColor=vec4(tint*(.28+.61*power),1.);
+  gl_FragColor=vec4(tint*(.68+1.38*power),1.);
 }`,
+  })
+}
+
+export function waterShader(environment: Texture) {
+  return new ShaderMaterial({
+    uniforms: { ...uniforms, swells: { value: maps('wave').normalMap }, hdr: { value: environment } },
+    transparent: true,
+    depthWrite: false,
+    vertexShader,
+    fragmentShader:
+      common +
+      `
+    uniform sampler2D swells,hdr;
+    void main(){
+      vec2 p=pos.xz-vec2(51.,36.);
+      float d=length(p*vec2(.936,1.09))+1.8*sin(p.y*.21+p.x*.14)+1.2*cos(p.x*.35-p.y*.13)+.54*cos(.53*p.y+.24*p.x);
+      float shore=smoothstep(23.,34.,d);
+      vec2 a=texture2D(swells,pos.xz*.046+time*vec2(.014,-.006)).xy-.5;
+      vec2 b=texture2D(swells,pos.zx*.108+time*vec2(-.022,.011)+.04*a).yx-.5;
+      float r=sin(length(p)*3.46-time*3.6)*exp(-.17*length(p));
+      float scan=exp(-2.*abs(distance(pos,hit)-age*8.))*(1.-smoothstep(.3,2.,age));
+      vec2 flow=a*.44+b*.29+normalize(p+.001)*(.037*r+.114*scan);
+      vec3 n=normalize(vec3(flow.x,1.,flow.y));
+      vec3 view=normalize(cameraPosition-pos),dir=reflect(-view,n);
+      vec2 uv=vec2(.5+atan(dir.z,dir.x)/6.283185,.5+asin(clamp(dir.y,-1.,1.))/3.141593);
+      vec3 sky=texture2D(hdr,uv).rgb*(.29+.67*daylight);
+      float f=.047+.94*pow(1.-abs(dot(view,n)),4.);
+      float caustic=pow(1.-abs(sin(24.*(a.x+b.y)+.7*time)),4.);
+      float fallDist=length(vec2(p.x*.31,p.y+14.4));
+      float foam=exp(-fallDist*.61)*smoothstep(.24,.74,.37+a.x+b.x);
+      float streak=exp(-abs(dir.x)*6.)*smoothstep(.35,.85,-dir.z);
+      vec3 body=mix(vec3(.002,.117,.24),vec3(.026,.67,.54),shore);
+      body+=vec3(.028,.49,.57)*(.26*caustic+.31*scan+.23*r+.69*streak+.98*foam);
+      vec3 rgb=mix(body*(.77+.53*power),sky+vec3(.03,.93,1.3)*streak,f);
+      gl_FragColor=vec4(rgb,.69+.24*f-.46*shore);
+    }`,
+  })
+}
+export function fallShader() {
+  return new ShaderMaterial({
+    uniforms,
+    vertexShader,
+    side: DoubleSide,
+    transparent: true,
+    depthWrite: false,
+    fragmentShader:
+      common +
+      `
+    void main(){
+      float x=pos.x+.17*sin(pos.z*1.74+pos.y*.52+time);
+      float y=pos.y+time*7.;
+      float flow=fbm(vec2(x*2.7,y*.73));
+      float jet=noise(vec2(11.*x,.29*y))+flow+.11*sin(32.*x+flow*4.);
+      float foam=exp(-max(0.,pos.y)*.67)+.43*exp(-abs(pos.y-10.7));
+      vec3 tint=mix(vec3(.007,.12,.32),vec3(.26,1.18,1.36),smoothstep(.47,1.84,jet+foam*.56));
+      gl_FragColor=vec4(tint*(.68+.49*power),.09+.56*flow+foam*.22);
+    }`,
+  })
+}
+export function coreShader() {
+  return new ShaderMaterial({
+    uniforms,
+    vertexShader,
+    fragmentShader:
+      common +
+      `
+  void main(){
+    float u=atan(pos.x,pos.z), v=pos.y-time*3.;
+    float eddies=fbm(vec2(u*3.+pos.y*.4,v*.17));
+    float streak=.5+.5*sin(4.*u+v*.93+eddies*7.);
+    vec3 liquid=mix(vec3(.008,.082,.214),vec3(.046,1.13,1.48),streak*eddies+.13);
+    liquid+=vec3(.49,1.75,2.1)*pow(eddies,2.)*pow(streak,4.);
+    gl_FragColor=vec4(liquid*(.62+.66*power),1.);
+  }`,
+  })
+}
+export function shaftShader(magnet = false) {
+  return new ShaderMaterial({
+    uniforms,
+    transparent: true,
+    blending: AdditiveBlending,
+    depthWrite: false,
+    vertexShader: `
+      varying vec2 coord;
+      void main(){coord=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}
+    `,
+    fragmentShader:
+      common.replace('varying vec3 pos;', 'varying vec2 coord;') +
+      `
+    void main(){
+      float side=pow(max(0.,sin(coord.x*3.14159)),2.);
+      float ends=pow(max(0.,sin(coord.y*3.14159)),.58);
+      float grain=noise(vec2(coord.x*17.,coord.y*1.8-time*.21));
+      gl_FragColor=vec4(${magnet ? 'vec3(.06,.86,1.1)*(.14+.46*grain)*power' : 'mix(vec3(.12,.48,.83),vec3(1.,.73,.45),daylight)*(.019+.06*grain)*(1.-storm*.68)'},side*ends);
+    }`,
   })
 }

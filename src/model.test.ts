@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
+  radius,
+  crown,
+  boundary,
+  eyeLevel,
+  speed,
+  deck,
+  routes,
+  ramp,
+  walks,
+  ringRadius,
+  islands,
+  tourSeconds,
   Archive,
   Climate,
   TAU,
@@ -65,9 +77,9 @@ describe('光鳐群游', () => {
     const near = pair(0.26)
     flock(near, 0.1)
     expect(near[0].v.x).toBeLessThan(0)
-    const far = pair(2.3)
-    far[0].v.z = 0.7
-    far[1].v.z = 1.3
+    const far = pair(9)
+    far[0].v.z = 3.7
+    far[1].v.z = 4.3
     flock(far, 0.1)
     expect(far[0].v.x).toBeGreaterThan(0)
     expect(far[1].v.z - far[0].v.z).toBeLessThan(0.6)
@@ -83,11 +95,11 @@ describe('光鳐群游', () => {
     expect(single[0].v.x).toBeGreaterThan(0)
     let max = 0
     for (let i = 0; i < 440; i++) {
-      flock(group, 0.063, V(-24, 20, 26))
+      flock(group, 0.063, V(-124, 120, 126))
       for (const { p, v } of group) {
-        max = Math.max(max, (p.x * p.x + p.z * p.z) / 324 + (p.y * p.y) / 13.8 ** 2)
-        expect(v.length()).toBeLessThanOrEqual(1.661)
-        expect(p.y).toBeGreaterThan(2.4)
+        max = Math.max(max, (p.x * p.x + p.z * p.z) / radius ** 2 + (p.y * p.y) / crown ** 2)
+        expect(v.length()).toBeLessThanOrEqual(8.401)
+        expect(p.y).toBeGreaterThanOrEqual(12)
       }
     }
     expect(max).toBeLessThan(1)
@@ -95,36 +107,89 @@ describe('光鳐群游', () => {
 })
 
 describe('漫步地形和碰撞', () => {
-  it('环道与连桥高度一致，池底低于水面，地形连续过渡', () => {
-    expect(floor(0, 6)).toBeCloseTo(0.52)
-    expect(floor(7.2, 9.6)).toBeCloseTo(0.52)
-    expect(ground(pool.x, pool.z)).toBeLessThan(0)
-    let slope = 0
-    for (let x = -14; x < 14; x += 0.04)
-      slope = Math.max(slope, Math.abs(floor(x, 0.71 * x) - floor(x + 0.04, 0.71 * x)))
-    expect(slope).toBeLessThan(0.14)
+  it('巨穹、六座浮岛、湖床与栈道按米建模', () => {
+    expect(radius).toBe(106)
+    expect(crown).toBe(94)
+    expect(islands).toHaveLength(6)
+    for (const [x, z, y, r] of islands) {
+      expect(y).toBeGreaterThanOrEqual(14)
+      expect(y).toBeLessThanOrEqual(45)
+      expect(((Math.hypot(x, z) + r) / radius) ** 2 + (y / crown) ** 2).toBeLessThan(1)
+    }
+    expect(ground(pool.x, pool.z)).toBeLessThan(-1)
+    expect(floor(0, 56)).toBeCloseTo(deck)
+    expect(floor(-ringRadius, 0)).toBeCloseTo(deck)
+    const length = routes.reduce(
+      (d, r) => d + r.points.slice(1).reduce((l, p, i) => l + p.distanceTo(r.points[i]), 0),
+      0,
+    )
+    expect(length).toBeGreaterThan(1000)
+  })
+  it('主环道、林荫栈道和湖岸等各段中心线不被晶体、菌柄或桥墩阻断', () => {
+    for (const { points } of routes)
+      for (const q of points) {
+        const p = constrain(q.clone().add(V(0, eyeLevel)))
+        expect(Math.hypot(q.x - p.x, q.z - p.z), q.toArray().join(',')).toBeLessThan(0.02)
+      }
+  })
+  it('普通步行和助推在相同帧率下保持每秒 7 米与 18 米', () => {
+    for (const boost of [false, true]) {
+      const p = walks[3][0].clone()
+      for (let i = 0; i < 120; i++) constrain(p.add(V(0, 0, -speed(boost) / 120)))
+      expect(p.z).toBeCloseTo(59 - (boost ? 18 : 7))
+      expect(p.y).toBeCloseTo(deck + eyeLevel)
+    }
+  })
+  it('从地面沿缓坡连续登桥并返回，桥下可通行且不跳层', () => {
+    const route = ramp.points
+    const pos = route[0].clone().add(V(0, eyeLevel))
+    for (const target of [...route, ...route.slice().reverse()]) {
+      const start = pos.clone()
+      for (let j = 1; j <= 16; j++) {
+        const next = start.clone().lerp(target, j / 16)
+        const prev = pos.y
+        constrain(pos.set(next.x, prev, next.z))
+        expect(Math.abs(pos.y - prev)).toBeLessThan(0.13)
+      }
+      expect(pos.y - eyeLevel).toBeCloseTo(target.y, 1)
+    }
+    const eye = walks[2][0]
+    expect(eye.y).toBeGreaterThan(19)
+    expect(floor(eye.x, eye.z)).toBeCloseTo(eye.y - eyeLevel)
+    expect(floor(eye.x, eye.z, deck)).toBeLessThan(6)
+    const under = constrain(eye.clone().setY(3))
+    expect(under.y).toBeLessThan(8)
+  })
+  it('高桥侧栏约束冲刺，禁止从桥侧直接坠落', () => {
+    const pos = walks[2][0].clone()
+    for (let j = 0; j < 48; j++) {
+      const before = pos.clone()
+      constrain(pos.add(V(0, 0, 0.15)))
+      expect(pos.y).toBeGreaterThan(19)
+      expect(pos.distanceTo(before)).toBeLessThan(0.25)
+    }
   })
   it('外圈任意方向都限制在盾内，脚底贴地且视点避开塔身与菌柄', () => {
     for (let i = 0; i < 120; i++) {
       const a = (i * TAU) / 120
-      const p = constrain(V(Math.cos(a) * 40, -99, Math.sin(a) * 40))
-      expect(Math.hypot(p.x, p.z)).toBeLessThanOrEqual(15.781)
-      expect(p.y).toBeCloseTo(floor(p.x, p.z) + 1.57)
+      const p = constrain(V(Math.cos(a) * 160, -99, Math.sin(a) * 160))
+      expect(Math.hypot(p.x, p.z)).toBeLessThanOrEqual(boundary + 0.001)
+      expect(p.y).toBeCloseTo(floor(p.x, p.z) + eyeLevel)
     }
-    expect(constrain(V()).x).toBeGreaterThan(2)
+    expect(constrain(V()).x).toBeGreaterThan(10)
     for (const [x, z] of trunks) {
       const p = constrain(V(x, 0, z))
       expect(Math.hypot(p.x - x, p.z - z)).toBeGreaterThan(0.89)
     }
   })
   it('沿对角线连续行走时可滑过障碍并在外缘限位', () => {
-    const p = constrain(V(0, 0, 12))
-    for (let i = 0; i < 640; i++) {
+    const p = constrain(V(0, 0, 59))
+    for (let i = 0; i < 2600; i++) {
       const last = p.clone()
       constrain(p.add(V(0.047, 0, -0.064)))
       expect(Math.hypot(last.x - p.x, last.z - p.z)).toBeLessThan(0.12)
     }
-    expect(Math.hypot(p.x, p.z)).toBeCloseTo(15.78)
+    expect(Math.hypot(p.x, p.z)).toBeCloseTo(boundary)
   })
 })
 
@@ -166,21 +231,32 @@ describe('图鉴存储', () => {
 describe('循环导览', () => {
   it('按区域切换字幕，并准确经过四个镜头', () => {
     views.forEach(([eye, aim], i) => {
-      const pose = frame((i + 1) * 10)
+      const pose = frame(((i + 1) * tourSeconds) / 5)
       expect(pose.zone).toBe(i)
       expect(pose.eye.distanceTo(eye)).toBeCloseTo(0)
       expect(pose.aim.distanceTo(aim)).toBeCloseTo(0)
     })
-    expect(frame(50).eye.distanceTo(home[0])).toBeCloseTo(0)
+    expect(frame(tourSeconds).eye.distanceTo(home[0])).toBeCloseTo(0)
+  })
+  it('穿行林谷时避开菌盖，返程不穿过树冠', () => {
+    for (let i = 0; i < tourSeconds * 10; i++) {
+      const {
+        eye: { x, y, z },
+      } = frame(i * 0.1)
+      for (const [u, v, h, r] of trunks) {
+        if (Math.hypot(x - u, z - v) < r * 1.16)
+          expect(Math.abs(y - ground(u, v) - h)).toBeGreaterThan(0.4 * r)
+      }
+    }
   })
   it('插值跨段连续，视线不会零长或扎入地面', () => {
     let maxStep = 0
-    for (let i = 1; i <= 2500; i++) {
+    for (let i = 1; i <= 4500; i++) {
       const { eye, aim } = frame(i * 0.02)
       maxStep = Math.max(maxStep, eye.distanceTo(frame((i - 1) * 0.02).eye))
       expect(eye.distanceTo(aim)).toBeGreaterThan(2)
       expect(eye.y).toBeGreaterThan(floor(eye.x, eye.z) + 0.5)
     }
-    expect(maxStep).toBeLessThan(0.25)
+    expect(maxStep).toBeLessThan(0.72)
   })
 })

@@ -17,7 +17,7 @@ const errors = [],
   exceptions = [],
   external = []
 const results = []
-const zones = ['荧光伞菌林', '晶簇灵泉池', '低重力浮空岩坪', '中央生态核塔']
+const zones = ['荧光巨菌林海', '晶簇灵泉湖', '磁浮岩峰峡谷', '中央生态核塔']
 
 // 在同一个绘制帧读回默认帧缓冲，避开浏览器合成后自动清空的时机
 async function sample(page) {
@@ -79,7 +79,7 @@ async function sample(page) {
 // 检查可见面板、按钮和状态条的边界及相互遮挡
 async function layout(page) {
   const issues = await page.evaluate(() => {
-    const selector = '.brand,.meters,#tools,#panel,#help,#modes,#zones,#caption,#stick'
+    const selector = '.brand,.meters,#tools,#panel,#help,#modes,#zones,#caption,#stick,#boost'
     const visible = (e) => e.getClientRects().length
     const groups = [...document.querySelectorAll(selector)].filter(visible)
     const issues = []
@@ -116,7 +116,7 @@ async function run(browser, mobile = false, software = false) {
     hasTouch: mobile,
     locale: 'zh-CN',
   })
-  page.setDefaultTimeout(20000)
+  page.setDefaultTimeout(software ? 90000 : 30000)
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text())
   })
@@ -158,6 +158,29 @@ async function run(browser, mobile = false, software = false) {
     return info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
   })
   const row = { viewport, gpu, night: await sample(page) }
+  row.render = await page.evaluate(() => {
+    const { calls, triangles } = document.querySelector('canvas').dataset
+    return { calls: +calls, triangles: +triangles }
+  })
+  assert(row.render.calls < 230 && row.render.triangles > 1000000)
+  if (!software) {
+    row.frames = await page.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const start = performance.now()
+          let frames = 0
+          const tick = () => {
+            const dt = performance.now() - start
+            if (dt >= 1100) resolve(+((frames * 1000) / dt).toFixed(1))
+            else {
+              frames++
+              requestAnimationFrame(tick)
+            }
+          }
+          requestAnimationFrame(tick)
+        }),
+    )
+  }
   results.push(row)
   console.log('Initial render', JSON.stringify(row))
   assert.equal(await text('phase'), '荧光极夜')
@@ -174,6 +197,17 @@ async function run(browser, mobile = false, software = false) {
   assert(await page.evaluate(() => !window.audioContextForCheck))
   const home = await camera()
   await shot(mobile ? '08-mobile' : '01-night')
+  if (!mobile) {
+    await page.mouse.move(610, 351)
+    await page.mouse.wheel(0, -6000)
+    await page.waitForFunction(
+      () => Number(document.querySelector('canvas').dataset.camera.split(',')[2]) <= 10.1,
+    )
+    row.zoom = await camera()
+    await click('#reset')
+    await page.waitForFunction((p) => document.querySelector('canvas').dataset.camera === p, home)
+    await settle()
+  }
   await click('#tune')
   await layout(page)
   assert.equal(await page.isVisible('#settings'), true)
@@ -228,8 +262,25 @@ async function run(browser, mobile = false, software = false) {
     )
     await settle()
     positions.add(await camera())
-    await sample(page)
-    if (!mobile && i < 2) await shot(i ? '05-spring' : '04-grove')
+    row.zones ??= []
+    row.zones.push(await sample(page))
+    if (!mobile && i < 3) await shot(['04-grove', '05-spring', '09-bridge'][i])
+    if (i === 2) {
+      await click('#walk')
+      await mode('walk')
+      await layout(page)
+      const upper = (await camera()).split(',').map(Number)
+      assert(upper[1] > 19)
+      row.bridge = upper
+      if (!mobile) {
+        await page.keyboard.down('w')
+        await page.waitForTimeout(420)
+        await page.keyboard.up('w')
+        const moved = (await camera()).split(',').map(Number)
+        assert(moved[1] > upper[1])
+        await shot('10-skywalk')
+      }
+    }
   }
   assert.equal(positions.size, 4)
   console.log('Zone positions', ...positions)
@@ -241,12 +292,25 @@ async function run(browser, mobile = false, software = false) {
     await page.keyboard.down('w')
     await page.waitForTimeout(280)
     await page.keyboard.up('w')
+    const normal = await camera()
+    assert(Number(before.split(',')[2]) - Number(normal.split(',')[2]) > 1)
+    await page.keyboard.down('Shift')
+    await page.keyboard.down('w')
+    await page.waitForSelector('canvas[data-sprinting="true"]')
+    await page.waitForTimeout(310)
+    await page.keyboard.up('w')
+    await page.keyboard.up('Shift')
+    await page.waitForSelector('canvas[data-sprinting="false"]')
+    assert(Number(normal.split(',')[2]) - Number((await camera()).split(',')[2]) > 3)
+    row.normal = normal
+    await shot('06-walk')
     await page.mouse.move(535, 384)
     await page.mouse.down()
     await page.mouse.move(749, 391, { steps: 5 })
     await page.mouse.up()
-    await shot('06-walk')
   } else {
+    await click('#boost')
+    await page.waitForSelector('canvas[data-sprinting="true"]')
     const b = await page.locator('#stick').boundingBox()
     const cdp = await page.context().newCDPSession(page)
     const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points })
@@ -254,6 +318,9 @@ async function run(browser, mobile = false, software = false) {
     await touch('touchMove', [{ x: b.x + 54, y: b.y + 21 }])
     await page.waitForTimeout(410)
     await touch('touchEnd', [])
+    await click('#boost')
+    await page.waitForSelector('canvas[data-sprinting="false"]')
+    assert(Number(before.split(',')[2]) - Number((await camera()).split(',')[2]) > 4)
     await touch('touchStart', [{ x: 201, y: 322 }])
     await touch('touchMove', [{ x: 277, y: 286 }])
     await touch('touchEnd', [])
@@ -297,10 +364,6 @@ async function run(browser, mobile = false, software = false) {
   await page.waitForSelector('#profile:visible')
   assert.match(await text('profile'), /螺旋之心/)
   await layout(page)
-  if (!mobile) {
-    await page.waitForTimeout(410)
-    await shot('07-scan')
-  }
   await click('#all')
   await layout(page)
   assert.match(await text('records'), /1 \/ 8/)
@@ -331,6 +394,10 @@ async function run(browser, mobile = false, software = false) {
       await page.locator('#tracking').press('Enter')
       await page.waitForSelector('#profile:visible')
       assert((await text('profile')).includes(names[id]))
+      if (id === 0) {
+        await page.waitForTimeout(570)
+        await shot('07-scan')
+      }
       await click('#all')
     }
     assert.match(await text('records'), /8 \/ 8/)
@@ -341,7 +408,7 @@ async function run(browser, mobile = false, software = false) {
 }
 
 try {
-  for (const software of [true, false]) {
+  for (const software of [false, true]) {
     const browser = await chromium.launch({
       ...settings,
       args: ['--enable-unsafe-swiftshader', ...(software ? ['--use-angle=swiftshader'] : [])],
